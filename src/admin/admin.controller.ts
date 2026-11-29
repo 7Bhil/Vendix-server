@@ -36,31 +36,49 @@ export class AdminController {
 
   @Get('dashboard')
   async getDashboardStats() {
-    const pendingReports = await this.prisma.reports.count({
-      where: { status: ReportStatus.EN_ATTENTE },
-    });
+    const [totalMerchants, pendingReports, salesVolume] = await Promise.all([
+      this.prisma.commerces.count(),
+      this.prisma.reports.count({
+        where: { status: ReportStatus.EN_ATTENTE },
+      }),
+      this.prisma.sales.aggregate({
+        _sum: { total_amount: true },
+        where: { status: 'COMPLETED' },
+      }),
+    ]);
 
     return {
-      totalMerchants: 42,
-      activeMerchants: 38,
-      suspendedMerchants: 4,
-      totalVolumeFCFA: 18450000,
+      totalMerchants,
+      activeMerchants: totalMerchants,
+      suspendedMerchants: 0,
+      totalVolumeFCFA: Number(salesVolume._sum.total_amount ?? 0),
       pendingReports,
     };
   }
 
   @Get('merchants')
   async getMerchants() {
-    return [
-      {
-        id: 'm-001',
-        fullName: 'Mme Dossou Bernadette',
-        phone: '+2290197001122',
-        storeName: 'Épicerie du Port',
-        slug: 'epicerie-du-port',
-        status: 'ACTIF',
+    const commerces = await this.prisma.commerces.findMany({
+      include: {
+        user: {
+          select: {
+            phone: true,
+            email_recovery: true,
+          },
+        },
       },
-    ];
+      orderBy: { created_at: 'desc' },
+    });
+
+    return commerces.map((commerce) => ({
+      id: commerce.id,
+      fullName: commerce.user?.email_recovery || commerce.name,
+      phone: commerce.user?.phone || commerce.whatsapp_number,
+      storeName: commerce.name,
+      slug: commerce.slug,
+      status: 'ACTIF',
+      createdAt: commerce.created_at,
+    }));
   }
 
   private async recordAuditLog(params: {

@@ -19,6 +19,7 @@ async function bootstrap() {
     ? process.env.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim())
     : [
         'http://localhost:5173',
+        'http://localhost:5174',
         'http://localhost:3000',
         'http://localhost:4173',
         /^https?:\/\/([a-zA-Z0-9-]+\.)?vendix\.(local|com|bj)$/,

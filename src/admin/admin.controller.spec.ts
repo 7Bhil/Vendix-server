@@ -9,6 +9,13 @@ describe('AdminController', () => {
   let adminController: AdminController;
 
   const mockPrismaService = {
+    commerces: {
+      count: vi.fn(),
+      findMany: vi.fn(),
+    },
+    sales: {
+      aggregate: vi.fn(),
+    },
     reports: {
       findMany: vi.fn(),
       findUnique: vi.fn(),
@@ -34,28 +41,48 @@ describe('AdminController', () => {
   });
 
   describe('getDashboardStats', () => {
-    it('devrait retourner le compte réel des signalements EN_ATTENTE', async () => {
+    it('devrait retourner les statistiques réelles depuis PostgreSQL', async () => {
+      mockPrismaService.commerces.count.mockResolvedValueOnce(12);
       mockPrismaService.reports.count.mockResolvedValueOnce(7);
+      mockPrismaService.sales.aggregate.mockResolvedValueOnce({
+        _sum: { total_amount: 450000 },
+      });
 
       const stats = await adminController.getDashboardStats();
 
+      expect(mockPrismaService.commerces.count).toHaveBeenCalled();
       expect(mockPrismaService.reports.count).toHaveBeenCalledWith({
         where: { status: ReportStatus.EN_ATTENTE },
       });
       expect(stats.pendingReports).toBe(7);
-      expect(stats.totalMerchants).toBe(42);
+      expect(stats.totalMerchants).toBe(12);
+      expect(stats.totalVolumeFCFA).toBe(450000);
     });
   });
 
   describe('getMerchants & suspendMerchant', () => {
-    it('devrait retourner la liste des commerçants', async () => {
+    it('devrait retourner la liste réelle des commerçants depuis PostgreSQL', async () => {
+      mockPrismaService.commerces.findMany.mockResolvedValueOnce([
+        {
+          id: 'c-001',
+          name: 'Épicerie du Port',
+          slug: 'epicerie-du-port',
+          whatsapp_number: '+2290197001122',
+          created_at: new Date(),
+          user: {
+            phone: '+2290197001122',
+            email_recovery: 'dossou@vendix.bj',
+          },
+        },
+      ]);
+
       const merchants = await adminController.getMerchants();
 
       expect(Array.isArray(merchants)).toBe(true);
-      expect(merchants.length).toBeGreaterThan(0);
-      expect(merchants[0]).toHaveProperty('id');
-      expect(merchants[0]).toHaveProperty('fullName');
-      expect(merchants[0]).toHaveProperty('phone');
+      expect(merchants).toHaveLength(1);
+      expect(merchants[0]).toHaveProperty('id', 'c-001');
+      expect(merchants[0]).toHaveProperty('fullName', 'dossou@vendix.bj');
+      expect(merchants[0]).toHaveProperty('phone', '+2290197001122');
       expect(merchants[0]).toHaveProperty('status', 'ACTIF');
     });
 
