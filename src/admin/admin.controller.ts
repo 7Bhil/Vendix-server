@@ -36,21 +36,30 @@ export class AdminController {
 
   @Get('dashboard')
   async getDashboardStats() {
-    const [totalMerchants, pendingReports, salesVolume] = await Promise.all([
-      this.prisma.commerces.count(),
-      this.prisma.reports.count({
-        where: { status: ReportStatus.EN_ATTENTE },
-      }),
-      this.prisma.sales.aggregate({
-        _sum: { total_amount: true },
-        where: { status: 'COMPLETED' },
-      }),
-    ]);
+    const [totalMerchants, shopViewsAgg, productViewsAgg, pendingReports, salesVolume] =
+      await Promise.all([
+        this.prisma.commerces.count(),
+        this.prisma.commerces.aggregate({
+          _sum: { views_count: true },
+        }),
+        this.prisma.products.aggregate({
+          _sum: { views_count: true },
+        }),
+        this.prisma.reports.count({
+          where: { status: ReportStatus.EN_ATTENTE },
+        }),
+        this.prisma.sales.aggregate({
+          _sum: { total_amount: true },
+          where: { status: 'COMPLETED' },
+        }),
+      ]);
 
     return {
       totalMerchants,
       activeMerchants: totalMerchants,
       suspendedMerchants: 0,
+      totalShopViews: Number(shopViewsAgg._sum.views_count ?? 0),
+      totalProductViews: Number(productViewsAgg._sum.views_count ?? 0),
       totalVolumeFCFA: Number(salesVolume._sum.total_amount ?? 0),
       pendingReports,
     };
@@ -66,19 +75,35 @@ export class AdminController {
             email_recovery: true,
           },
         },
+        products: {
+          select: {
+            views_count: true,
+          },
+        },
       },
       orderBy: { created_at: 'desc' },
     });
 
-    return commerces.map((commerce) => ({
-      id: commerce.id,
-      fullName: commerce.user?.email_recovery || commerce.name,
-      phone: commerce.user?.phone || commerce.whatsapp_number,
-      storeName: commerce.name,
-      slug: commerce.slug,
-      status: 'ACTIF',
-      createdAt: commerce.created_at,
-    }));
+    return commerces.map((commerce) => {
+      const productViewsCount = Array.isArray(commerce.products)
+        ? commerce.products.reduce(
+            (sum, product) => sum + Number(product.views_count ?? 0),
+            0,
+          )
+        : 0;
+
+      return {
+        id: commerce.id,
+        fullName: commerce.user?.email_recovery || commerce.name,
+        phone: commerce.user?.phone || commerce.whatsapp_number,
+        storeName: commerce.name,
+        slug: commerce.slug,
+        viewsCount: Number(commerce.views_count ?? 0),
+        productViewsCount,
+        status: 'ACTIF',
+        createdAt: commerce.created_at,
+      };
+    });
   }
 
   private async recordAuditLog(params: {

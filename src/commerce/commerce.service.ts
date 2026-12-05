@@ -49,6 +49,7 @@ export class CommerceService {
     secondary_color?: string | null;
     receipt_format?: string | null;
     show_views_public: boolean;
+    views_count?: number;
     created_at: Date;
     updated_at: Date;
   }) {
@@ -81,6 +82,8 @@ export class CommerceService {
       show_views_public: commerce.show_views_public,
       showViewsPublic: commerce.show_views_public,
       showViewsToPublic: commerce.show_views_public,
+      views_count: Number(commerce.views_count ?? 0),
+      viewsCount: Number(commerce.views_count ?? 0),
       created_at: commerce.created_at,
       updated_at: commerce.updated_at,
     };
