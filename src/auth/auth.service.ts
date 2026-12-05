@@ -135,10 +135,15 @@ export class AuthService {
   }
 
   async refreshTokens(dto: RefreshTokenDto) {
+    const refreshToken = dto.refresh_token;
+    if (!refreshToken) {
+      throw new UnauthorizedException('Jeton de rafraîchissement manquant.');
+    }
+
     let payload: JwtPayload;
 
     try {
-      payload = await this.jwtService.verifyAsync<JwtPayload>(dto.refresh_token, {
+      payload = await this.jwtService.verifyAsync<JwtPayload>(refreshToken, {
         secret: this.jwtRefreshSecret,
       });
     } catch {
@@ -154,7 +159,7 @@ export class AuthService {
       throw new UnauthorizedException('Accès révoqué. Veuillez vous reconnecter.');
     }
 
-    const refreshTokenMatches = await argon2.verify(user.refresh_token, dto.refresh_token);
+    const refreshTokenMatches = await argon2.verify(user.refresh_token, refreshToken);
     if (!refreshTokenMatches) {
       // Invalider en cas de tentative de rejeu
       await this.prisma.users.update({

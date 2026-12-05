@@ -1,7 +1,7 @@
-import { IsNotEmpty, IsString } from 'class-validator';
+import { IsOptional, IsString } from 'class-validator';
 
 export class RefreshTokenDto {
-  @IsNotEmpty({ message: 'Le jeton de rafraîchissement est obligatoire.' })
-  @IsString()
-  refresh_token!: string;
+  @IsOptional()
+  @IsString({ message: 'Le jeton de rafraîchissement doit être une chaîne de caractères.' })
+  refresh_token?: string;
 }
