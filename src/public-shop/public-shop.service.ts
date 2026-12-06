@@ -382,6 +382,27 @@ export class PublicShopService {
       },
     });
 
+    // Statistiques journalières de trafic (pour les graphes Admin & Vendeur)
+    const today = new Date().toISOString().slice(0, 10);
+    await this.prisma.daily_traffic_stats.upsert({
+      where: { commerce_id_date: { commerce_id: commerce.id, date: today } },
+      create: { commerce_id: commerce.id, date: today, views_count: 1 },
+      update: { views_count: { increment: 1 } },
+    });
+
+    // Notification automatique aux paliers de vues
+    const VIEW_MILESTONES = [5, 10, 50, 100, 150, 200, 500, 700, 1000, 3000, 5000, 10000];
+    if (VIEW_MILESTONES.includes(updatedCommerce.views_count)) {
+      await this.prisma.notifications.create({
+        data: {
+          commerce_id: commerce.id,
+          type: 'VIEW_MILESTONE',
+          title: `Cap des ${updatedCommerce.views_count.toLocaleString('fr-FR')} vues atteint`,
+          message: `Votre boutique vient de franchir les ${updatedCommerce.views_count.toLocaleString('fr-FR')} visites. Continuez à partager votre lien sur WhatsApp !`,
+        },
+      });
+    }
+
     await this.prisma.audit_logs.create({
       data: {
         user_id: commerce.user_id,

@@ -122,3 +122,11 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+
+## Nouveautés v0.1.1
+- Normalisation automatique des numéros béninois (8 chiffres, `01XXXXXXXX`, `229...`, `+229...`).
+- Statistiques de trafic journalier (`daily_traffic_stats`) pour les graphes Admin & Vendeur.
+- Notifications automatiques aux paliers de vues (`5, 10, 50, 100, 150, 200, 500, 700, 1000, 3000, 5000, 10000`).
+- Messagerie Vendeur <-> Admin (`support_messages`) et annonces groupées (`POST /admin/support/broadcast`).
+- Aperçus Open Graph (`GET /public/og/shop/:slug` et `/public/og/shop/:slug/product/:id`) pour WhatsApp.
+- Augmentation de la limite JSON à 10 Mo pour l'import de photos/logos.

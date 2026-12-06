@@ -8,6 +8,10 @@ import { AppModule } from './app.module.js';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
+  // Autoriser les payloads JSON jusqu'à 10 Mo (images produit / logo base64)
+  app.useBodyParser('json', { limit: '10mb' });
+  app.useBodyParser('urlencoded', { limit: '10mb', extended: true });
+
   // Configuration du reverse-proxy pour identifier les adresses IP réelles (anti-Self-DoS rate limiter)
   app.set('trust proxy', 1);
 

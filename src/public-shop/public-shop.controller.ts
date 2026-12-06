@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -67,6 +68,76 @@ export class PublicShopController {
     @Body() dto?: TrackVisitDto,
   ) {
     return this.publicShopService.trackVisit(validateSlug(slug), dto);
+  }
+
+  @Get('og/shop/:slug')
+  @Header('Content-Type', 'text/html; charset=utf-8')
+  async getShopOpenGraph(@Param('slug') slug: string) {
+    const cleanSlug = validateSlug(slug);
+    const shop = await this.publicShopService.getShopBySlug(cleanSlug);
+    const clientBase = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
+    const targetUrl = `${clientBase}/boutique/${cleanSlug}`;
+    const title = String(shop?.name || 'Boutique Vendix').replace(/"/g, '&quot;');
+    const desc = `Découvrez les articles de ${title} et commandez directement sur WhatsApp.`.replace(/"/g, '&quot;');
+    const image = String(shop?.logo_url || '').replace(/"/g, '&quot;');
+
+    return `<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <title>${title} — Vendix</title>
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="${title}" />
+  <meta property="og:description" content="${desc}" />
+  ${image ? `<meta property="og:image" content="${image}" />` : ''}
+  <meta property="og:url" content="${targetUrl}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta http-equiv="refresh" content="0;url=${targetUrl}" />
+</head>
+<body>
+  <script>window.location.replace(${JSON.stringify(targetUrl)});</script>
+  <p>Redirection vers <a href="${targetUrl}">${title}</a>...</p>
+</body>
+</html>`;
+  }
+
+  @Get('og/shop/:slug/product/:id')
+  @Header('Content-Type', 'text/html; charset=utf-8')
+  async getProductOpenGraph(
+    @Param('slug') slug: string,
+    @Param('id') id: string,
+  ) {
+    const cleanSlug = validateSlug(slug);
+    const [shop, product] = await Promise.all([
+      this.publicShopService.getShopBySlug(cleanSlug),
+      this.publicShopService.getShopProductById(cleanSlug, id),
+    ]);
+    const clientBase = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
+    const targetUrl = `${clientBase}/boutique/${cleanSlug}/produit/${id}`;
+    const price = Number(product?.product_units?.[0]?.retail_price ?? 0);
+    const formattedPrice = new Intl.NumberFormat('fr-FR').format(price) + ' FCFA';
+    const title = `${product?.name || 'Article'} — ${formattedPrice}`.replace(/"/g, '&quot;');
+    const desc = `Disponible chez ${shop?.name || 'Vendix'}. Commandez facilement sur WhatsApp.`.replace(/"/g, '&quot;');
+    const image = String(product?.image_url || shop?.logo_url || '').replace(/"/g, '&quot;');
+
+    return `<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <title>${title}</title>
+  <meta property="og:type" content="product" />
+  <meta property="og:title" content="${title}" />
+  <meta property="og:description" content="${desc}" />
+  ${image ? `<meta property="og:image" content="${image}" />` : ''}
+  <meta property="og:url" content="${targetUrl}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta http-equiv="refresh" content="0;url=${targetUrl}" />
+</head>
+<body>
+  <script>window.location.replace(${JSON.stringify(targetUrl)});</script>
+  <p>Redirection vers <a href="${targetUrl}">${title}</a>...</p>
+</body>
+</html>`;
   }
 }
 
