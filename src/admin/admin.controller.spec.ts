@@ -12,6 +12,10 @@ describe('AdminController', () => {
     commerces: {
       count: vi.fn(),
       findMany: vi.fn(),
+      aggregate: vi.fn(),
+    },
+    products: {
+      aggregate: vi.fn(),
     },
     sales: {
       aggregate: vi.fn(),
@@ -43,6 +47,12 @@ describe('AdminController', () => {
   describe('getDashboardStats', () => {
     it('devrait retourner les statistiques réelles depuis PostgreSQL', async () => {
       mockPrismaService.commerces.count.mockResolvedValueOnce(12);
+      mockPrismaService.commerces.aggregate.mockResolvedValueOnce({
+        _sum: { views_count: 340 },
+      });
+      mockPrismaService.products.aggregate.mockResolvedValueOnce({
+        _sum: { views_count: 890 },
+      });
       mockPrismaService.reports.count.mockResolvedValueOnce(7);
       mockPrismaService.sales.aggregate.mockResolvedValueOnce({
         _sum: { total_amount: 450000 },
@@ -56,6 +66,8 @@ describe('AdminController', () => {
       });
       expect(stats.pendingReports).toBe(7);
       expect(stats.totalMerchants).toBe(12);
+      expect(stats.totalShopViews).toBe(340);
+      expect(stats.totalProductViews).toBe(890);
       expect(stats.totalVolumeFCFA).toBe(450000);
     });
   });
@@ -68,11 +80,13 @@ describe('AdminController', () => {
           name: 'Épicerie du Port',
           slug: 'epicerie-du-port',
           whatsapp_number: '+2290197001122',
+          views_count: 85,
           created_at: new Date(),
           user: {
             phone: '+2290197001122',
             email_recovery: 'dossou@vendix.bj',
           },
+          products: [{ views_count: 20 }, { views_count: 35 }],
         },
       ]);
 
@@ -83,6 +97,8 @@ describe('AdminController', () => {
       expect(merchants[0]).toHaveProperty('id', 'c-001');
       expect(merchants[0]).toHaveProperty('fullName', 'dossou@vendix.bj');
       expect(merchants[0]).toHaveProperty('phone', '+2290197001122');
+      expect(merchants[0]).toHaveProperty('viewsCount', 85);
+      expect(merchants[0]).toHaveProperty('productViewsCount', 55);
       expect(merchants[0]).toHaveProperty('status', 'ACTIF');
     });
 

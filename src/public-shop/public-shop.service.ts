@@ -371,6 +371,17 @@ export class PublicShopService {
       };
     }
 
+    const updatedCommerce = await this.prisma.commerces.update({
+      where: { id: commerce.id },
+      data: {
+        views_count: { increment: 1 },
+      },
+      select: {
+        id: true,
+        views_count: true,
+      },
+    });
+
     await this.prisma.audit_logs.create({
       data: {
         user_id: commerce.user_id,
@@ -386,6 +397,7 @@ export class PublicShopService {
       tracked: true,
       scope: 'SHOP',
       slug: commerce.slug,
+      views_count: updatedCommerce.views_count,
     };
   }
 

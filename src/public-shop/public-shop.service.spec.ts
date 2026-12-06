@@ -13,6 +13,7 @@ describe('PublicShopService & PublicShopController', () => {
   const mockPrismaService = {
     commerces: {
       findUnique: vi.fn(),
+      update: vi.fn(),
     },
     products: {
       findMany: vi.fn(),
@@ -354,17 +355,26 @@ describe('PublicShopService & PublicShopController', () => {
   });
 
   describe('trackVisit (POST /api/v1/public/shop/:slug/track-visit)', () => {
-    it('devrait enregistrer une visite de boutique anonymisee sans donnees personnelles', async () => {
+    it('devrait enregistrer une visite de boutique anonymisee et incrementer views_count', async () => {
       mockPrismaService.commerces.findUnique.mockResolvedValueOnce({
         id: commerceId,
         user_id: ownerUserId,
         slug: shopSlug,
         show_views_public: false,
       });
+      mockPrismaService.commerces.update.mockResolvedValueOnce({
+        id: commerceId,
+        views_count: 42,
+      });
       mockPrismaService.audit_logs.create.mockResolvedValueOnce({ id: 'log-1' });
 
       const result = await publicShopService.trackVisit(shopSlug, {});
 
+      expect(mockPrismaService.commerces.update).toHaveBeenCalledWith({
+        where: { id: commerceId },
+        data: { views_count: { increment: 1 } },
+        select: { id: true, views_count: true },
+      });
       expect(mockPrismaService.audit_logs.create).toHaveBeenCalledWith({
         data: {
           user_id: ownerUserId,
@@ -379,6 +389,7 @@ describe('PublicShopService & PublicShopController', () => {
         tracked: true,
         scope: 'SHOP',
         slug: shopSlug,
+        views_count: 42,
       });
     });
 
