@@ -11,14 +11,14 @@ export class SupportController {
 
   @Get('support/messages')
   @Roles('MERCHANT')
-  getMerchantMessages(@CurrentCommerce() commerceId: string) {
+  getMerchantMessages(@CurrentCommerce('id') commerceId: string) {
     return this.supportService.getMerchantMessages(commerceId);
   }
 
   @Post('support/messages')
   @Roles('MERCHANT')
   sendMerchantMessage(
-    @CurrentCommerce() commerceId: string,
+    @CurrentCommerce('id') commerceId: string,
     @CurrentUser() user: JwtPayload,
     @Body() body: { content?: string },
   ) {
@@ -31,26 +31,26 @@ export class SupportController {
 
   @Get('support/unread-count')
   @Roles('MERCHANT')
-  getMerchantUnreadCount(@CurrentCommerce() commerceId: string) {
+  getMerchantUnreadCount(@CurrentCommerce('id') commerceId: string) {
     return this.supportService.getMerchantUnreadCount(commerceId);
   }
 
   @Get('notifications')
   @Roles('MERCHANT')
-  getNotifications(@CurrentCommerce() commerceId: string) {
+  getNotifications(@CurrentCommerce('id') commerceId: string) {
     return this.supportService.getNotifications(commerceId);
   }
 
   @Patch('notifications/read-all')
   @Roles('MERCHANT')
-  markAllNotificationsRead(@CurrentCommerce() commerceId: string) {
+  markAllNotificationsRead(@CurrentCommerce('id') commerceId: string) {
     return this.supportService.markAllNotificationsRead(commerceId);
   }
 
   @Get('commerce/traffic')
   @Roles('MERCHANT')
   getMerchantTraffic(
-    @CurrentCommerce() commerceId: string,
+    @CurrentCommerce('id') commerceId: string,
     @Query('days') days?: string,
   ) {
     return this.supportService.getMerchantTraffic(commerceId, Number(days) || 30);
