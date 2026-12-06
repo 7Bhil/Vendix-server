@@ -40,7 +40,7 @@ function getRefreshCookieOptions() {
   return {
     httpOnly: true,
     secure: isProd,
-    sameSite: 'lax' as const,
+    sameSite: (isProd ? 'none' : 'lax') as 'none' | 'lax',
     path: '/auth',
     maxAge: REFRESH_COOKIE_MAX_AGE_MS,
   };
@@ -114,7 +114,8 @@ export class AuthController {
     @Res({ passthrough: true }) res?: Response,
   ) {
     if (res?.clearCookie) {
-      res.clearCookie(REFRESH_COOKIE_NAME, { path: '/auth' });
+      const { maxAge: _, ...clearOptions } = getRefreshCookieOptions();
+      res.clearCookie(REFRESH_COOKIE_NAME, clearOptions);
     }
     return this.authService.logout(userId);
   }
