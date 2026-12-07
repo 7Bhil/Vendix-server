@@ -1,6 +1,9 @@
+import { Transform } from 'class-transformer';
 import { IsNotEmpty, IsString, Matches } from 'class-validator';
+import { normalizeBeninPhone } from '../../common/phone.util.js';
 
 export class LoginDto {
+  @Transform(({ value }) => normalizeBeninPhone(value))
   @IsNotEmpty({ message: 'Le numéro de téléphone est obligatoire.' })
   @IsString()
   @Matches(/^\+[1-9]\d{7,14}$/, {

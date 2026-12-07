@@ -112,18 +112,36 @@ export class CommerceService {
 
     const updateData: Prisma.commercesUncheckedUpdateInput = {};
 
-    if (dto.name !== undefined) {
-      updateData.name = dto.name.trim();
-    }
-
-    if (dto.slug !== undefined) {
-      const normalizedSlug = dto.slug
+    const slugify = (value: string) =>
+      value
         .trim()
         .toLowerCase()
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)+/g, '');
+
+    if (dto.name !== undefined) {
+      const trimmedName = dto.name.trim();
+      updateData.name = trimmedName;
+
+      // Mettre à jour le lien public automatiquement si le nom change (et qu'aucun slug explicite n'est fourni)
+      if (dto.slug === undefined && trimmedName && trimmedName !== existing.name) {
+        const baseSlug = slugify(trimmedName);
+        if (baseSlug && baseSlug !== existing.slug) {
+          const conflict = await this.prisma.commerces.findFirst({
+            where: { slug: baseSlug, id: { not: commerceId } },
+            select: { id: true },
+          });
+          updateData.slug = conflict
+            ? `${baseSlug}-${commerceId.slice(0, 4)}`
+            : baseSlug;
+        }
+      }
+    }
+
+    if (dto.slug !== undefined) {
+      const normalizedSlug = slugify(dto.slug);
 
       if (normalizedSlug && normalizedSlug !== existing.slug) {
         const slugConflict = await this.prisma.commerces.findFirst({

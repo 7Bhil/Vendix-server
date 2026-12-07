@@ -23,6 +23,12 @@ describe('PublicShopService & PublicShopController', () => {
     audit_logs: {
       create: vi.fn(),
     },
+    daily_traffic_stats: {
+      upsert: vi.fn(),
+    },
+    notifications: {
+      create: vi.fn(),
+    },
     reports: {
       create: vi.fn(),
       findMany: vi.fn(),
