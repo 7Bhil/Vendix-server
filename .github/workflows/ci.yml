@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  DATABASE_URL: postgresql://ci:ci@localhost:5432/vendix_ci
+
 jobs:
   lint:
     name: lint
