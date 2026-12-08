@@ -3,11 +3,125 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import webpush from 'web-push';
 import { PrismaService } from '../prisma/prisma.service.js';
+
+export interface PushSubscriptionInput {
+  endpoint?: string;
+  keys?: {
+    p256dh?: string;
+    auth?: string;
+  };
+}
 
 @Injectable()
 export class SupportService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly isPushConfigured: boolean;
+
+  constructor(private readonly prisma: PrismaService) {
+    const publicKey = process.env.VAPID_PUBLIC_KEY;
+    const privateKey = process.env.VAPID_PRIVATE_KEY;
+    const subject = process.env.VAPID_SUBJECT || 'mailto:Bhildollars@gmail.com';
+
+    if (publicKey && privateKey) {
+      webpush.setVapidDetails(subject, publicKey, privateKey);
+      this.isPushConfigured = true;
+    } else {
+      this.isPushConfigured = false;
+    }
+  }
+
+  getVapidPublicKey() {
+    return {
+      publicKey: process.env.VAPID_PUBLIC_KEY || '',
+      enabled: this.isPushConfigured,
+    };
+  }
+
+  async subscribePush(commerceId: string, body: PushSubscriptionInput) {
+    const endpoint = String(body?.endpoint ?? '').trim();
+    const p256dh = String(body?.keys?.p256dh ?? '').trim();
+    const auth = String(body?.keys?.auth ?? '').trim();
+
+    if (!endpoint || !p256dh || !auth) {
+      throw new BadRequestException('Abonnement push invalide ou incomplet.');
+    }
+
+    await this.prisma.push_subscriptions.upsert({
+      where: { endpoint },
+      create: {
+        commerce_id: commerceId,
+        endpoint,
+        p256dh,
+        auth,
+      },
+      update: {
+        commerce_id: commerceId,
+        p256dh,
+        auth,
+      },
+    });
+
+    return { subscribed: true };
+  }
+
+  async unsubscribePush(commerceId: string, endpoint: string) {
+    const cleanEndpoint = String(endpoint ?? '').trim();
+    if (!cleanEndpoint) {
+      return { unsubscribed: false };
+    }
+
+    await this.prisma.push_subscriptions.deleteMany({
+      where: { commerce_id: commerceId, endpoint: cleanEndpoint },
+    });
+
+    return { unsubscribed: true };
+  }
+
+  async sendPushToCommerce(
+    commerceId: string,
+    payload: { title: string; body: string; url?: string },
+  ) {
+    if (!this.isPushConfigured || !this.prisma.push_subscriptions) {
+      return;
+    }
+
+    const subscriptions = await this.prisma.push_subscriptions.findMany({
+      where: { commerce_id: commerceId },
+    });
+
+    if (subscriptions.length === 0) return;
+
+    const serialized = JSON.stringify({
+      title: payload.title,
+      body: payload.body,
+      url: payload.url || '/app/dashboard',
+    });
+
+    await Promise.allSettled(
+      subscriptions.map(async (sub) => {
+        try {
+          await webpush.sendNotification(
+            {
+              endpoint: sub.endpoint,
+              keys: { p256dh: sub.p256dh, auth: sub.auth },
+            },
+            serialized,
+          );
+        } catch (err: unknown) {
+          const statusCode =
+            typeof err === 'object' && err !== null && 'statusCode' in err
+              ? Number((err as { statusCode?: number }).statusCode)
+              : 0;
+          if (statusCode === 404 || statusCode === 410) {
+            await this.prisma.push_subscriptions
+              .deleteMany({ where: { endpoint: sub.endpoint } })
+              .catch(() => {});
+          }
+        }
+      }),
+    );
+  }
 
   async getMerchantMessages(commerceId: string) {
     await this.prisma.support_messages.updateMany({
@@ -156,6 +270,12 @@ export class SupportService {
       },
     });
 
+    void this.sendPushToCommerce(commerceId, {
+      title: 'Nouvelle réponse du support Vendix',
+      body: content.slice(0, 140),
+      url: '/app/support',
+    });
+
     return created;
   }
 
@@ -196,6 +316,16 @@ export class SupportService {
         })),
       }),
     ]);
+
+    await Promise.allSettled(
+      commerces.map((c) =>
+        this.sendPushToCommerce(c.id, {
+          title: 'Annonce de l’administration Vendix',
+          body: content.slice(0, 140),
+          url: '/app/support',
+        }),
+      ),
+    );
 
     return { sentCount: commerces.length };
   }
