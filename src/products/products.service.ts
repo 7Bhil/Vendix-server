@@ -3,13 +3,62 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { v2 as cloudinary } from 'cloudinary';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateProductDto, UpdateProductDto } from './dto/product.dto.js';
 import { Prisma, StockMovementType } from '@prisma/client';
 
 @Injectable()
 export class ProductsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {
+    if (process.env.CLOUDINARY_URL) {
+      cloudinary.config();
+    } else if (
+      process.env.CLOUDINARY_CLOUD_NAME &&
+      process.env.CLOUDINARY_API_KEY &&
+      process.env.CLOUDINARY_API_SECRET
+    ) {
+      cloudinary.config({
+        cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+        api_key: process.env.CLOUDINARY_API_KEY,
+        api_secret: process.env.CLOUDINARY_API_SECRET,
+      });
+    }
+  }
+
+  private async resolveProductImageUrl(
+    commerceId: string,
+    rawImageUrl?: string,
+  ): Promise<string | undefined> {
+    if (!rawImageUrl || !rawImageUrl.startsWith('data:image/')) {
+      return rawImageUrl;
+    }
+
+    const isCloudinaryConfigured = Boolean(
+      process.env.CLOUDINARY_URL ||
+        (process.env.CLOUDINARY_CLOUD_NAME &&
+          process.env.CLOUDINARY_API_KEY &&
+          process.env.CLOUDINARY_API_SECRET),
+    );
+
+    if (!isCloudinaryConfigured) {
+      return rawImageUrl;
+    }
+
+    try {
+      const result = await cloudinary.uploader.upload(rawImageUrl, {
+        folder: 'vendix/products',
+        public_id: `product_${commerceId}_${Date.now()}`,
+        resource_type: 'image',
+      });
+      return result.secure_url || result.url || rawImageUrl;
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new BadRequestException(
+        `Échec du téléversement de la photo produit vers Cloudinary: ${message}`,
+      );
+    }
+  }
 
   private async ensureCategoryBelongsToCommerce(
     commerceId: string,
@@ -129,13 +178,18 @@ export class ProductsService {
       };
     });
 
+    const resolvedImageUrl = await this.resolveProductImageUrl(
+      commerceId,
+      dto.image_url,
+    );
+
     return this.prisma.$transaction(async (tx) => {
       const product = await tx.products.create({
         data: {
           commerce_id: commerceId,
           category_id: dto.category_id,
           name: dto.name.trim(),
-          image_url: dto.image_url,
+          image_url: resolvedImageUrl,
           default_cost_price: dto.default_cost_price || 0,
           is_visible_public: dto.is_visible_public ?? true,
           product_units: {
@@ -204,7 +258,12 @@ export class ProductsService {
       const updateData: Prisma.productsUncheckedUpdateInput = {};
       if (dto.name !== undefined) updateData.name = dto.name.trim();
       if (dto.category_id !== undefined) updateData.category_id = dto.category_id;
-      if (dto.image_url !== undefined) updateData.image_url = dto.image_url;
+      if (dto.image_url !== undefined) {
+        updateData.image_url = await this.resolveProductImageUrl(
+          commerceId,
+          dto.image_url,
+        );
+      }
       if (dto.default_cost_price !== undefined) updateData.default_cost_price = dto.default_cost_price;
       if (dto.is_visible_public !== undefined) updateData.is_visible_public = dto.is_visible_public;
 
