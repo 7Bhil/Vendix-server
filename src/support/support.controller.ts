@@ -1,9 +1,9 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { CurrentCommerce } from '../auth/decorators/current-commerce.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface.js';
-import { SupportService } from './support.service.js';
+import { SupportService, type PushSubscriptionInput } from './support.service.js';
 
 @Controller()
 export class SupportController {
@@ -45,6 +45,30 @@ export class SupportController {
   @Roles('MERCHANT')
   markAllNotificationsRead(@CurrentCommerce('id') commerceId: string) {
     return this.supportService.markAllNotificationsRead(commerceId);
+  }
+
+  @Get('notifications/vapid-public-key')
+  @Roles('MERCHANT')
+  getVapidPublicKey() {
+    return this.supportService.getVapidPublicKey();
+  }
+
+  @Post('notifications/push-subscribe')
+  @Roles('MERCHANT')
+  subscribePush(
+    @CurrentCommerce('id') commerceId: string,
+    @Body() body: PushSubscriptionInput,
+  ) {
+    return this.supportService.subscribePush(commerceId, body);
+  }
+
+  @Delete('notifications/push-subscribe')
+  @Roles('MERCHANT')
+  unsubscribePush(
+    @CurrentCommerce('id') commerceId: string,
+    @Body() body: { endpoint?: string },
+  ) {
+    return this.supportService.unsubscribePush(commerceId, body?.endpoint ?? '');
   }
 
   @Get('commerce/traffic')
