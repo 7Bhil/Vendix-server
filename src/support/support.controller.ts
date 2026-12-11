@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, MessageEvent, Param, Patch, Post, Query, Sse } from '@nestjs/common';
+import { Observable } from 'rxjs';
 import { CurrentCommerce } from '../auth/decorators/current-commerce.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -33,6 +34,14 @@ export class SupportController {
   @Roles('MERCHANT')
   getMerchantUnreadCount(@CurrentCommerce('id') commerceId: string) {
     return this.supportService.getMerchantUnreadCount(commerceId);
+  }
+
+  @Sse('notifications/stream')
+  @Roles('MERCHANT')
+  streamMerchantNotifications(
+    @CurrentCommerce('id') commerceId: string,
+  ): Observable<MessageEvent> {
+    return this.supportService.getMerchantStream(commerceId);
   }
 
   @Get('notifications')
@@ -78,6 +87,39 @@ export class SupportController {
     @Query('days') days?: string,
   ) {
     return this.supportService.getMerchantTraffic(commerceId, Number(days) || 30);
+  }
+
+  @Sse('admin/support/stream')
+  @Roles('ADMIN')
+  streamAdminSupport(): Observable<MessageEvent> {
+    return this.supportService.getAdminStream();
+  }
+
+  @Get('admin/notifications/vapid-public-key')
+  @Roles('ADMIN')
+  getAdminVapidPublicKey() {
+    return this.supportService.getVapidPublicKey();
+  }
+
+  @Post('admin/notifications/push-subscribe')
+  @Roles('ADMIN')
+  subscribeAdminPush(
+    @CurrentUser() user: JwtPayload & { id?: string },
+    @Body() body: PushSubscriptionInput,
+  ) {
+    return this.supportService.subscribeAdminPush(user?.id ?? user?.sub ?? '', body);
+  }
+
+  @Delete('admin/notifications/push-subscribe')
+  @Roles('ADMIN')
+  unsubscribeAdminPush(
+    @CurrentUser() user: JwtPayload & { id?: string },
+    @Body() body: { endpoint?: string },
+  ) {
+    return this.supportService.unsubscribeAdminPush(
+      user?.id ?? user?.sub ?? '',
+      body?.endpoint ?? '',
+    );
   }
 
   @Get('admin/support/threads')
