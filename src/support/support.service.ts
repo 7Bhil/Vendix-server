@@ -1,10 +1,17 @@
 import {
   BadRequestException,
   Injectable,
+  MessageEvent,
   NotFoundException,
 } from '@nestjs/common';
+import { Observable, Subject, filter, finalize, interval, map, merge } from 'rxjs';
 import webpush from 'web-push';
 import { PrismaService } from '../prisma/prisma.service.js';
+
+export type SupportRealtimeEvent =
+  | { target: 'ADMIN'; type: 'NEW_MERCHANT_MESSAGE'; commerceId: string }
+  | { target: 'MERCHANT'; commerceId: string; type: 'NEW_ADMIN_MESSAGE' }
+  | { target: 'ALL_MERCHANTS'; type: 'NEW_ADMIN_BROADCAST' };
 
 export interface PushSubscriptionInput {
   endpoint?: string;
@@ -17,6 +24,9 @@ export interface PushSubscriptionInput {
 @Injectable()
 export class SupportService {
   private readonly isPushConfigured: boolean;
+  private readonly events$ = new Subject<SupportRealtimeEvent>();
+  private readonly activeMerchantStreams = new Map<string, number>();
+  private activeAdminStreams = 0;
 
   constructor(private readonly prisma: PrismaService) {
     const publicKey = process.env.VAPID_PUBLIC_KEY;
@@ -29,6 +39,67 @@ export class SupportService {
     } else {
       this.isPushConfigured = false;
     }
+  }
+
+  getMerchantStream(commerceId: string): Observable<MessageEvent> {
+    this.activeMerchantStreams.set(
+      commerceId,
+      (this.activeMerchantStreams.get(commerceId) ?? 0) + 1,
+    );
+
+    const updates$ = this.events$.pipe(
+      filter(
+        (event) =>
+          event.target === 'ALL_MERCHANTS' ||
+          (event.target === 'MERCHANT' && event.commerceId === commerceId),
+      ),
+      map(
+        (event): MessageEvent => ({
+          data: { type: event.type },
+        }),
+      ),
+    );
+
+    const heartbeat$ = interval(30000).pipe(
+      map((): MessageEvent => ({ data: { type: 'PING' } })),
+    );
+
+    return merge(updates$, heartbeat$).pipe(
+      finalize(() => {
+        const next = (this.activeMerchantStreams.get(commerceId) ?? 1) - 1;
+        if (next <= 0) {
+          this.activeMerchantStreams.delete(commerceId);
+        } else {
+          this.activeMerchantStreams.set(commerceId, next);
+        }
+      }),
+    );
+  }
+
+  getAdminStream(): Observable<MessageEvent> {
+    this.activeAdminStreams += 1;
+
+    const updates$ = this.events$.pipe(
+      filter((event) => event.target === 'ADMIN'),
+      map(
+        (event): MessageEvent => ({
+          data: {
+            type: event.type,
+            commerceId: event.target === 'ADMIN' ? event.commerceId : undefined,
+          },
+        }),
+      ),
+    );
+
+    const heartbeat$ = interval(30000).pipe(
+      map((): MessageEvent => ({ data: { type: 'PING' } })),
+    );
+
+    return merge(updates$, heartbeat$).pipe(
+      finalize(() => {
+        this.activeAdminStreams = Math.max(0, this.activeAdminStreams - 1);
+      }),
+    );
   }
 
   getVapidPublicKey() {
@@ -78,11 +149,104 @@ export class SupportService {
     return { unsubscribed: true };
   }
 
+  async subscribeAdminPush(userId: string, body: PushSubscriptionInput) {
+    const endpoint = String(body?.endpoint ?? '').trim();
+    const p256dh = String(body?.keys?.p256dh ?? '').trim();
+    const auth = String(body?.keys?.auth ?? '').trim();
+
+    if (!userId || !endpoint || !p256dh || !auth) {
+      throw new BadRequestException('Abonnement push admin invalide ou incomplet.');
+    }
+
+    await this.prisma.push_subscriptions.upsert({
+      where: { endpoint },
+      create: {
+        user_id: userId,
+        endpoint,
+        p256dh,
+        auth,
+      },
+      update: {
+        user_id: userId,
+        p256dh,
+        auth,
+      },
+    });
+
+    return { subscribed: true };
+  }
+
+  async unsubscribeAdminPush(userId: string, endpoint: string) {
+    const cleanEndpoint = String(endpoint ?? '').trim();
+    if (!userId || !cleanEndpoint) {
+      return { unsubscribed: false };
+    }
+
+    await this.prisma.push_subscriptions.deleteMany({
+      where: { user_id: userId, endpoint: cleanEndpoint },
+    });
+
+    return { unsubscribed: true };
+  }
+
+  async sendPushToAdmins(payload: { title: string; body: string; url?: string }) {
+    if (
+      !this.isPushConfigured ||
+      !this.prisma.push_subscriptions ||
+      this.activeAdminStreams > 0
+    ) {
+      return;
+    }
+
+    const subscriptions = await this.prisma.push_subscriptions.findMany({
+      where: {
+        user_id: { not: null },
+        user: { role: 'ADMIN' },
+      },
+    });
+
+    if (subscriptions.length === 0) return;
+
+    const serialized = JSON.stringify({
+      title: payload.title,
+      body: payload.body,
+      url: payload.url || '/messages',
+    });
+
+    await Promise.allSettled(
+      subscriptions.map(async (sub) => {
+        try {
+          await webpush.sendNotification(
+            {
+              endpoint: sub.endpoint,
+              keys: { p256dh: sub.p256dh, auth: sub.auth },
+            },
+            serialized,
+          );
+        } catch (err: unknown) {
+          const statusCode =
+            typeof err === 'object' && err !== null && 'statusCode' in err
+              ? Number((err as { statusCode?: number }).statusCode)
+              : 0;
+          if (statusCode === 404 || statusCode === 410) {
+            await this.prisma.push_subscriptions
+              .deleteMany({ where: { endpoint: sub.endpoint } })
+              .catch(() => {});
+          }
+        }
+      }),
+    );
+  }
+
   async sendPushToCommerce(
     commerceId: string,
     payload: { title: string; body: string; url?: string },
   ) {
-    if (!this.isPushConfigured || !this.prisma.push_subscriptions) {
+    if (
+      !this.isPushConfigured ||
+      !this.prisma.push_subscriptions ||
+      (this.activeMerchantStreams.get(commerceId) ?? 0) > 0
+    ) {
       return;
     }
 
@@ -154,7 +318,7 @@ export class SupportService {
       );
     }
 
-    return this.prisma.support_messages.create({
+    const created = await this.prisma.support_messages.create({
       data: {
         commerce_id: commerceId,
         sender_role: 'MERCHANT',
@@ -163,6 +327,20 @@ export class SupportService {
         is_read: false,
       },
     });
+
+    this.events$.next({
+      target: 'ADMIN',
+      type: 'NEW_MERCHANT_MESSAGE',
+      commerceId,
+    });
+
+    void this.sendPushToAdmins({
+      title: `Nouveau message de ${senderName || 'un commerçant'}`,
+      body: content.slice(0, 140),
+      url: '/messages',
+    });
+
+    return created;
   }
 
   async getAdminThreads() {
@@ -276,6 +454,12 @@ export class SupportService {
       url: '/app/support',
     });
 
+    this.events$.next({
+      target: 'MERCHANT',
+      commerceId,
+      type: 'NEW_ADMIN_MESSAGE',
+    });
+
     return created;
   }
 
@@ -326,6 +510,11 @@ export class SupportService {
         }),
       ),
     );
+
+    this.events$.next({
+      target: 'ALL_MERCHANTS',
+      type: 'NEW_ADMIN_BROADCAST',
+    });
 
     return { sentCount: commerces.length };
   }
