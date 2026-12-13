@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Observable, Subject, filter, finalize, interval, map, merge } from 'rxjs';
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export type SupportRealtimeEvent =
