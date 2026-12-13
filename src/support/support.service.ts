@@ -190,11 +190,7 @@ export class SupportService {
   }
 
   async sendPushToAdmins(payload: { title: string; body: string; url?: string }) {
-    if (
-      !this.isPushConfigured ||
-      !this.prisma.push_subscriptions ||
-      this.activeAdminStreams > 0
-    ) {
+    if (!this.isPushConfigured || !this.prisma.push_subscriptions) {
       return;
     }
 
@@ -242,11 +238,7 @@ export class SupportService {
     commerceId: string,
     payload: { title: string; body: string; url?: string },
   ) {
-    if (
-      !this.isPushConfigured ||
-      !this.prisma.push_subscriptions ||
-      (this.activeMerchantStreams.get(commerceId) ?? 0) > 0
-    ) {
+    if (!this.isPushConfigured || !this.prisma.push_subscriptions) {
       return;
     }
 
