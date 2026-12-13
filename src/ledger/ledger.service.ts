@@ -294,6 +294,7 @@ export class LedgerService {
           id: true,
           category: true,
           amount: true,
+          recurring_charge_id: true,
           created_at: true,
           recurring_charge: { select: { name: true } },
         },
@@ -364,11 +365,32 @@ export class LedgerService {
     const safeLimit = Math.min(Math.max(Number(options.limit) || 100, 1), 500);
     const entries = filtered.slice(-safeLimit).reverse();
 
+    const totalSales = sales.reduce((sum, s) => sum + s.total_amount, 0);
+    const totalPurchases = purchases.reduce((sum, p) => sum + p.total_amount, 0);
+    const totalFixedCharges = expenses
+      .filter((e) => Boolean(e.recurring_charge_id))
+      .reduce((sum, e) => sum + e.amount, 0);
+    const totalOtherExpenses = expenses
+      .filter((e) => !e.recurring_charge_id)
+      .reduce((sum, e) => sum + e.amount, 0);
+    const afterPurchases = totalSales - totalPurchases;
+    const afterFixedCharges = afterPurchases - totalFixedCharges;
+    const finalBalance = afterFixedCharges - totalOtherExpenses;
+
     return {
       summary: {
         totalCredit,
         totalDebit,
         netResult: totalCredit - totalDebit,
+      },
+      waterfall: {
+        totalSales,
+        totalPurchases,
+        afterPurchases,
+        totalFixedCharges,
+        afterFixedCharges,
+        totalOtherExpenses,
+        finalBalance,
       },
       entries,
     };
@@ -388,7 +410,7 @@ export class LedgerService {
       }),
       this.prisma.expenses.findMany({
         where: { commerce_id: commerceId, created_at: { gte: start } },
-        select: { amount: true, created_at: true },
+        select: { amount: true, recurring_charge_id: true, created_at: true },
       }),
       this.prisma.purchases.findMany({
         where: { commerce_id: commerceId, created_at: { gte: start } },
@@ -400,6 +422,9 @@ export class LedgerService {
     const creditMap = new Map<string, number>();
     const debitMap = new Map<string, number>();
     const chargesOnlyMap = new Map<string, number>();
+    const fixedChargesMap = new Map<string, number>();
+    const otherExpensesMap = new Map<string, number>();
+    const purchasesMap = new Map<string, number>();
 
     const toKey = (d: Date) =>
       useMonthlyBuckets
@@ -414,10 +439,16 @@ export class LedgerService {
       const k = toKey(e.created_at);
       debitMap.set(k, (debitMap.get(k) ?? 0) + e.amount);
       chargesOnlyMap.set(k, (chargesOnlyMap.get(k) ?? 0) + e.amount);
+      if (e.recurring_charge_id) {
+        fixedChargesMap.set(k, (fixedChargesMap.get(k) ?? 0) + e.amount);
+      } else {
+        otherExpensesMap.set(k, (otherExpensesMap.get(k) ?? 0) + e.amount);
+      }
     }
     for (const p of purchases) {
       const k = toKey(p.created_at);
       debitMap.set(k, (debitMap.get(k) ?? 0) + p.total_amount);
+      purchasesMap.set(k, (purchasesMap.get(k) ?? 0) + p.total_amount);
     }
 
     const keys: string[] = [];
@@ -440,6 +471,11 @@ export class LedgerService {
       const credit = creditMap.get(key) ?? 0;
       const debit = debitMap.get(key) ?? 0;
       const charges = chargesOnlyMap.get(key) ?? 0;
+      const fixedCharges = fixedChargesMap.get(key) ?? 0;
+      const otherExpenses = otherExpensesMap.get(key) ?? 0;
+      const purchaseTotal = purchasesMap.get(key) ?? 0;
+      const afterPurchases = credit - purchaseTotal;
+      const afterFixedCharges = afterPurchases - fixedCharges;
       const result = credit - debit;
       cumulativeResult += result;
       return {
@@ -447,6 +483,11 @@ export class LedgerService {
         credit,
         debit,
         charges,
+        purchases: purchaseTotal,
+        fixedCharges,
+        otherExpenses,
+        afterPurchases,
+        afterFixedCharges,
         result,
         cumulativeResult,
       };

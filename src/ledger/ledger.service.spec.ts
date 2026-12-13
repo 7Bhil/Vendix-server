@@ -165,20 +165,26 @@ describe('LedgerService — Charges périodiques, Registre Débit/Crédit & Rés
     });
   });
 
-  it('génère la courbe du résultat avec invariant result === credit - debit', async () => {
+  it('génère la courbe du résultat et les sous-totaux par palier (après achats, après charges fixes, bénéfice final)', async () => {
     const today = new Date();
-    prisma.sales.findMany.mockResolvedValue([{ total_amount: 80000, created_at: today }]);
-    prisma.expenses.findMany.mockResolvedValue([{ amount: 25000, created_at: today }]);
-    prisma.purchases.findMany.mockResolvedValue([{ total_amount: 10000, created_at: today }]);
+    prisma.sales.findMany.mockResolvedValue([{ total_amount: 100000, created_at: today }]);
+    prisma.expenses.findMany.mockResolvedValue([
+      { amount: 25000, recurring_charge_id: 'rc-1', created_at: today },
+      { amount: 5000, recurring_charge_id: null, created_at: today },
+    ]);
+    prisma.purchases.findMany.mockResolvedValue([{ total_amount: 20000, created_at: today }]);
 
     const curve = await service.getResultCurve('com-1', '7d');
 
     expect(curve.series).toHaveLength(7);
     const lastPoint = curve.series[curve.series.length - 1];
-    expect(lastPoint.credit).toBe(80000);
-    expect(lastPoint.debit).toBe(35000);
-    expect(lastPoint.charges).toBe(25000);
-    expect(lastPoint.result).toBe(45000);
-    expect(lastPoint.cumulativeResult).toBe(45000);
+    expect(lastPoint.credit).toBe(100000);
+    expect(lastPoint.purchases).toBe(20000);
+    expect(lastPoint.afterPurchases).toBe(80000);
+    expect(lastPoint.fixedCharges).toBe(25000);
+    expect(lastPoint.afterFixedCharges).toBe(55000);
+    expect(lastPoint.otherExpenses).toBe(5000);
+    expect(lastPoint.result).toBe(50000);
+    expect(lastPoint.cumulativeResult).toBe(50000);
   });
 });
