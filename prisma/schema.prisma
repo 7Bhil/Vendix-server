@@ -104,6 +104,7 @@ model commerces {
   supplier_payments   supplier_payments[]
   purchases           purchases[]
   expenses            expenses[]
+  recurring_charges   recurring_charges[]
   support_messages    support_messages[]
   daily_traffic_stats daily_traffic_stats[]
   notifications       notifications[]
@@ -365,17 +366,46 @@ model purchase_items {
   @@index([product_id])
 }
 
-model expenses {
-  id          String   @id @default(uuid()) @db.Uuid
-  commerce_id String   @db.Uuid
-  category    String   @db.VarChar(50)
-  amount      Int
-  created_at  DateTime @default(now()) @db.Timestamp(6)
-  updated_at  DateTime @default(now()) @updatedAt @db.Timestamp(6)
+enum ChargePeriodicity {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
 
-  commerce commerces @relation(fields: [commerce_id], references: [id])
+model recurring_charges {
+  id             String            @id @default(uuid()) @db.Uuid
+  commerce_id    String            @db.Uuid
+  name           String            @db.VarChar(100)
+  category       String            @db.VarChar(50)
+  periodicity    ChargePeriodicity @default(MONTHLY)
+  default_amount Int
+  payment_method String            @default("CASH") @db.VarChar(20)
+  is_active      Boolean           @default(true)
+  next_due_date  DateTime          @default(now()) @db.Timestamp(6)
+  created_at     DateTime          @default(now()) @db.Timestamp(6)
+  updated_at     DateTime          @default(now()) @updatedAt @db.Timestamp(6)
+
+  commerce commerces  @relation(fields: [commerce_id], references: [id], onDelete: Cascade)
+  expenses expenses[]
+
+  @@index([commerce_id, is_active])
+}
+
+model expenses {
+  id                  String   @id @default(uuid()) @db.Uuid
+  commerce_id         String   @db.Uuid
+  recurring_charge_id String?  @db.Uuid
+  category            String   @db.VarChar(50)
+  amount              Int
+  created_at          DateTime @default(now()) @db.Timestamp(6)
+  updated_at          DateTime @default(now()) @updatedAt @db.Timestamp(6)
+
+  commerce         commerces          @relation(fields: [commerce_id], references: [id])
+  recurring_charge recurring_charges? @relation(fields: [recurring_charge_id], references: [id], onDelete: SetNull)
 
   @@index([commerce_id])
+  @@index([recurring_charge_id])
 }
 
 model audit_logs {
